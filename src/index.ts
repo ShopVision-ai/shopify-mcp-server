@@ -8,14 +8,12 @@ import {
   CustomError,
   ProductNode,
   ShopifyOrderGraphql,
-  CreateBasicDiscountCodeInput,
-  CreateDraftOrderPayload,
-  ShopifyWebhookTopic,
 } from "./ShopifyClient/ShopifyClientPort.js";
 
 const server = new McpServer({
   name: "shopify-tools",
   version: "1.0.0",
+  description: "Read only MCP access to Shopify first party data",
 });
 
 const SHOPIFY_ACCESS_TOKEN = process.env.SHOPIFY_ACCESS_TOKEN;
@@ -240,38 +238,6 @@ server.tool(
   }
 );
 
-server.tool(
-  "tag-customer",
-  "Add tags to a customer",
-  {
-    customerId: z.string().describe("Customer ID to tag"),
-    tags: z.array(z.string()).describe("Tags to add to the customer"),
-  },
-  async ({ customerId, tags }) => {
-    const client = new ShopifyClient();
-    try {
-      const success = await client.tagCustomer(
-        SHOPIFY_ACCESS_TOKEN,
-        MYSHOPIFY_DOMAIN,
-        tags,
-        customerId
-      );
-      return {
-        content: [
-          {
-            type: "text",
-            text: success
-              ? "Successfully tagged customer"
-              : "Failed to tag customer",
-          },
-        ],
-      };
-    } catch (error) {
-      return handleError("Failed to tag customer", error);
-    }
-  }
-);
-
 // Order Tools
 server.tool(
   "get-orders",
@@ -340,146 +306,6 @@ server.tool(
   }
 );
 
-// Discount Tools
-server.tool(
-  "create-discount",
-  "Create a basic discount code",
-  {
-    title: z.string().describe("Title of the discount"),
-    code: z.string().describe("Discount code that customers will enter"),
-    valueType: z
-      .enum(["percentage", "fixed_amount"])
-      .describe("Type of discount"),
-    value: z
-      .number()
-      .describe("Discount value (percentage as decimal or fixed amount)"),
-    startsAt: z.string().describe("Start date in ISO format"),
-    endsAt: z.string().optional().describe("Optional end date in ISO format"),
-    appliesOncePerCustomer: z
-      .boolean()
-      .describe("Whether discount can be used only once per customer"),
-  },
-  async ({
-    title,
-    code,
-    valueType,
-    value,
-    startsAt,
-    endsAt,
-    appliesOncePerCustomer,
-  }) => {
-    const client = new ShopifyClient();
-    try {
-      const discountInput: CreateBasicDiscountCodeInput = {
-        title,
-        code,
-        valueType,
-        value,
-        startsAt,
-        endsAt,
-        includeCollectionIds: [],
-        excludeCollectionIds: [],
-        appliesOncePerCustomer,
-        combinesWith: {
-          productDiscounts: true,
-          orderDiscounts: true,
-          shippingDiscounts: true,
-        },
-      };
-      const discount = await client.createBasicDiscountCode(
-        SHOPIFY_ACCESS_TOKEN,
-        MYSHOPIFY_DOMAIN,
-        discountInput
-      );
-      return {
-        content: [{ type: "text", text: JSON.stringify(discount, null, 2) }],
-      };
-    } catch (error) {
-      return handleError("Failed to create discount", error);
-    }
-  }
-);
-
-// Draft Order Tools
-server.tool(
-  "create-draft-order",
-  "Create a draft order",
-  {
-    lineItems: z
-      .array(
-        z.object({
-          variantId: z.string(),
-          quantity: z.number(),
-        })
-      )
-      .describe("Line items to add to the order"),
-    email: z.string().email().describe("Customer email"),
-    shippingAddress: z
-      .object({
-        address1: z.string(),
-        city: z.string(),
-        province: z.string(),
-        country: z.string(),
-        zip: z.string(),
-        firstName: z.string(),
-        lastName: z.string(),
-        countryCode: z.string(),
-      })
-      .describe("Shipping address details"),
-    note: z.string().optional().describe("Optional note for the order"),
-  },
-  async ({ lineItems, email, shippingAddress, note }) => {
-    const client = new ShopifyClient();
-    try {
-      const draftOrderData: CreateDraftOrderPayload = {
-        lineItems,
-        email,
-        shippingAddress,
-        billingAddress: shippingAddress, // Using same address for billing
-        tags: "draft",
-        note: note || "",
-      };
-      const draftOrder = await client.createDraftOrder(
-        SHOPIFY_ACCESS_TOKEN,
-        MYSHOPIFY_DOMAIN,
-        draftOrderData
-      );
-      return {
-        content: [{ type: "text", text: JSON.stringify(draftOrder, null, 2) }],
-      };
-    } catch (error) {
-      return handleError("Failed to create draft order", error);
-    }
-  }
-);
-
-server.tool(
-  "complete-draft-order",
-  "Complete a draft order",
-  {
-    draftOrderId: z.string().describe("ID of the draft order to complete"),
-    variantId: z.string().describe("ID of the variant in the draft order"),
-  },
-  async ({ draftOrderId, variantId }) => {
-    const client = new ShopifyClient();
-    try {
-      const completedOrder = await client.completeDraftOrder(
-        SHOPIFY_ACCESS_TOKEN,
-        MYSHOPIFY_DOMAIN,
-        draftOrderId,
-        variantId
-      );
-      return {
-        content: [
-          { type: "text", text: JSON.stringify(completedOrder, null, 2) },
-        ],
-      };
-    } catch (error) {
-      return handleError("Failed to complete draft order", error);
-    }
-  }
-);
-
 // Collection Tools
 server.tool(
   "get-collections",
@@ -538,71 +364,6 @@ server.tool(
       };
     } catch (error) {
       return handleError("Failed to retrieve extended shop details", error);
-    }
-  }
-);
-
-// Webhook Tools
-server.tool(
-  "manage-webhook",
-  "Subscribe, find, or unsubscribe webhooks",
-  {
-    action: z
-      .enum(["subscribe", "find", "unsubscribe"])
-      .describe("Action to perform with webhook"),
-    callbackUrl: z.string().url().describe("Webhook callback URL"),
-    topic: z
-      .nativeEnum(ShopifyWebhookTopic)
-      .describe("Webhook topic to subscribe to"),
-    webhookId: z
-      .string()
-      .optional()
-      .describe("Webhook ID (required for unsubscribe)"),
-  },
-  async ({ action, callbackUrl, topic, webhookId }) => {
-    const client = new ShopifyClient();
-    try {
-      switch (action) {
-        case "subscribe": {
-          const webhook = await client.subscribeWebhook(
-            SHOPIFY_ACCESS_TOKEN,
-            MYSHOPIFY_DOMAIN,
-            callbackUrl,
-            topic
-          );
-          return {
-            content: [{ type: "text", text: JSON.stringify(webhook, null, 2) }],
-          };
-        }
-        case "find": {
-          const webhook = await client.findWebhookByTopicAndCallbackUrl(
-            SHOPIFY_ACCESS_TOKEN,
-            MYSHOPIFY_DOMAIN,
-            callbackUrl,
-            topic
-          );
-          return {
-            content: [{ type: "text", text: JSON.stringify(webhook, null, 2) }],
-          };
-        }
-        case "unsubscribe": {
-          if (!webhookId) {
-            throw new Error("webhookId is required for unsubscribe action");
-          }
-          await client.unsubscribeWebhook(
-            SHOPIFY_ACCESS_TOKEN,
-            MYSHOPIFY_DOMAIN,
-            webhookId
-          );
-          return {
-            content: [
-              { type: "text", text: "Webhook unsubscribed successfully" },
-            ],
-          };
-        }
-      }
-    } catch (error) {
-      return handleError("Failed to manage webhook", error);
     }
   }
 );
