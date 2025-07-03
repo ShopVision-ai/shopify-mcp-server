@@ -345,7 +345,7 @@ server.tool(
   {
     first: z.number().optional().describe("Limit of orders to return"),
     after: z.string().optional().describe("Next page cursor"),
-    query: z.string().optional().describe("Filter orders using query syntax"),
+    query: z.string().optional().describe("Filter orders using query syntax, if you require to filter by a date range you can do so using the following syntax: created_at:>='2025-06-01T00:00:00Z' AND created_at:<='2025-06-30T23:59:59Z'"),
     sortKey: z
       .enum([
         "PROCESSED_AT",
